@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>理科実験用 ストロボ撮影カメラ</title>
+  <style>
+    :root {
+      --primary: #2563eb;
+      --danger: #dc2626;
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --text: #f8fafc;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      padding: 12px;
+    }
+    header {
+      width: 100%;
+      max-width: 900px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    h1 {
+      font-size: 1.1rem;
+      margin: 0;
+    }
+    .viewer {
+      position: relative;
+      width: 100%;
+      max-width: 900px;
+      background: #000;
+      border-radius: 10px;
+      overflow: hidden;
+      aspect-ratio: 16 / 9;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      border: 1px solid #334155;
+    }
+    video, canvas {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+    .hidden { display: none !important; }
+    .badge {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      background: rgba(0, 0, 0, 0.7);
+      padding: 6px 12px;
+      border-radius: 20px;
+      font-size: 0.85rem;
+      font-weight: bold;
+    }
+    .badge.rec { background: var(--danger); }
+    .controls {
+      width: 100%;
+      max-width: 900px;
+      background: var(--panel);
+      padding: 14px;
+      border-radius: 10px;
+      margin-top: 12px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+    }
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 0.85rem;
+    }
+    select, input[type="range"] {
+      width: 100%;
+      padding: 6px;
+      border-radius: 6px;
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: var(--text);
+    }
+    .actions {
+      width: 100%;
+      max-width: 900px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 12px;
+    }
+    button {
+      flex: 1;
+      min-width: 130px;
+      padding: 12px 16px;
+      font-size: 0.95rem;
+      font-weight: bold;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      color: white;
+      background: var(--primary);
+      transition: opacity 0.2s;
+    }
+    button:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+    button.danger { background: var(--danger); }
+    button.secondary { background: #475569; }
+    button.success { background: #059669; }
+    .tips {
+      width: 100%;
+      max-width: 900px;
+      margin-top: 14px;
+      font-size: 0.82rem;
+      color: #cbd5e1;
+      background: rgba(30, 41, 59, 0.6);
+      padding: 10px 14px;
+      border-radius: 8px;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>📷 運動の記録：ストロボ撮影カメラ</h1>
+    <span id="shotCounter" style="font-size:0.9rem; color:#94a3b8;">撮影枚数: 0枚</span>
+  </header>
+
+  <div class="viewer">
+    <video id="video" autoplay playsinline muted></video>
+    <canvas id="resultCanvas" class="hidden"></canvas>
+    <div id="statusBadge" class="badge">待機中（カメラ固定を確認）</div>
+  </div>
+
+  <div class="controls">
+    <div class="control-group">
+      <label for="intervalSelect">撮影間隔（ストロボ周期）</label>
+      <select id="intervalSelect">
+        <option value="50">0.05秒（高速な運動向け）</option>
+        <option value="100" selected>0.10秒（標準・台車実験）</option>
+        <option value="200">0.20秒（ゆっくりな運動）</option>
+        <option value="500">0.50秒</option>
+      </select>
+    </div>
+
+    <div class="control-group">
+      <label for="durationSelect">最大撮影時間（自動停止）</label>
+      <select id="durationSelect">
+        <option value="1500">1.5秒</option>
+        <option value="2500" selected>2.5秒</option>
+        <option value="4000">4.0秒</option>
+        <option value="6000">6.0秒</option>
+      </select>
+    </div>
+
+    <div class="control-group">
+      <label for="modeSelect">合成モード</label>
+      <select id="modeSelect">
+        <option value="diff" selected>動体抽出（台車をくっきり残す）</option>
+        <option value="blend">半透明重ね合わせ（残像風）</option>
+      </select>
+    </div>
+
+    <div class="control-group">
+      <label for="thresholdRange">動体検出感度: <span id="thresholdVal">35</span></label>
+      <input type="range" id="thresholdRange" min="15" max="90" value="35" />
+    </div>
+  </div>
+
+  <div class="actions">
+    <button id="startBtn">● 撮影スタート</button>
+    <button id="stopBtn" class="danger" disabled>■ 停止</button>
+    <button id="resetBtn" class="secondary" disabled>↺ 撮り直す</button>
+    <button id="saveBtn" class="success" disabled>⬇ 画像を保存</button>
+    <button id="switchCamBtn" class="secondary">🔄 カメラ切替</button>
+  </div>
+
+  <div class="tips">
+    <strong>💡 きれいに撮るコツ（理科実験用）：</strong><br>
+    1. スマホやPCのカメラを三脚などで<strong>完全に固定</strong>してください。<br>
+    2. 背景はなるべく無地（黒板や壁）にし、台車に明るい色の目印（シールや付箋）を貼ると間隔が測りやすくなります。<br>
+    3. 「撮影スタート」を押した直後に台車を離してください（最初の1コマ目を背景として記憶します）。
+  </div>
+
+  <!-- 処理用の非表示キャンバス -->
+  <canvas id="workCanvas" class="hidden"></canvas>
+
+  <script>
+    const video = document.getElementById('video');
+    const resultCanvas = document.getElementById('resultCanvas');
+    const workCanvas = document.getElementById('workCanvas');
+    const rCtx = resultCanvas.getContext('2d', { willReadFrequently: true });
+    const wCtx = workCanvas.getContext('2d', { willReadFrequently: true });
+
+    const startBtn = document.getElementById('startBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const saveBtn = document.getElementById('saveBtn');
+    const switchCamBtn = document.getElementById('switchCamBtn');
+
+    const intervalSelect = document.getElementById('intervalSelect');
+    const durationSelect = document.getElementById('durationSelect');
+    const modeSelect = document.getElementById('modeSelect');
+    const thresholdRange = document.getElementById('thresholdRange');
+    const thresholdVal = document.getElementById('thresholdVal');
+    const statusBadge = document.getElementById('statusBadge');
+    const shotCounter = document.getElementById('shotCounter');
+
+    let stream = null;
+    let facingMode = 'environment'; // 背面カメラ優先
+    let timerId = null;
+    let autoStopId = null;
+    let baseImageData = null;
+    let compositeImageData = null;
+    let shotCount = 0;
+
+    thresholdRange.addEventListener('input', () => {
+      thresholdVal.textContent = thresholdRange.value;
+    });
+
+    async function initCamera() {
+      if (stream) {
+        stream.getTracks().forEach(track => track.stop());
+      }
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: facingMode,
+            width: { ideal: 1280 },
+            height: { ideal: 720 }
+          },
+          audio: false
+        });
+        video.srcObject = stream;
+      } catch (err) {
+        alert('カメラの起動に失敗しました。HTTPS環境か、カメラの許可設定を確認してください。\n' + err.message);
+      }
+    }
+
+    function captureFrame() {
+      const w = video.videoWidth;
+      const h = video.videoHeight;
+      if (!w || !h) return;
+
+      if (shotCount === 0) {
+        resultCanvas.width = w;
+        resultCanvas.height = h;
+        workCanvas.width = w;
+        workCanvas.height = h;
+
+        // 1フレーム目を背景ベースとして取得
+        rCtx.drawImage(video, 0, 0, w, h);
+        baseImageData = rCtx.getImageData(0, 0, w, h);
+        compositeImageData = rCtx.getImageData(0, 0, w, h);
+
+        video.classList.add('hidden');
+        resultCanvas.classList.remove('hidden');
+      } else {
+        wCtx.drawImage(video, 0, 0, w, h);
+        const currentFrame = wCtx.getImageData(0, 0, w, h);
+        const mode = modeSelect.value;
+
+        if (mode === 'diff') {
+          // 背景差分合成（動いた物体だけを上書き）
+          const threshold = Number(thresholdRange.value) * 3; // RGB合計差の閾値
+          const base = baseImageData.data;
+          const curr = currentFrame.data;
+          const comp = compositeImageData.data;
+
+          for (let i = 0; i < curr.length; i += 4) {
+            const diff =
+              Math.abs(curr[i] - base[i]) +
+              Math.abs(curr[i + 1] - base[i + 1]) +
+              Math.abs(curr[i + 2] - base[i + 2]);
+
+            if (diff > threshold) {
+              comp[i] = curr[i];
+              comp[i + 1] = curr[i + 1];
+              comp[i + 2] = curr[i + 2];
+            }
+          }
+          rCtx.putImageData(compositeImageData, 0, 0);
+        } else {
+          // 半透明重ね合わせモード
+          rCtx.globalAlpha = 0.25;
+          rCtx.drawImage(workCanvas, 0, 0, w, h);
+          rCtx.globalAlpha = 1.0;
+        }
+      }
+
+      shotCount++;
+      shotCounter.textContent = `撮影枚数: ${shotCount}枚`;
+    }
+
+    function startRecording() {
+      if (!video.videoWidth) return;
+
+      shotCount = 0;
+      const interval = Number(intervalSelect.value);
+      const duration = Number(durationSelect.value);
+
+      startBtn.disabled = true;
+      stopBtn.disabled = false;
+      resetBtn.disabled = true;
+      saveBtn.disabled = true;
+      switchCamBtn.disabled = true;
+
+      statusBadge.textContent = `● 撮影中（${interval / 1000}秒間隔）`;
+      statusBadge.classList.add('rec');
+
+      // 開始直後に1コマ目（背景）を撮影し、以降一定間隔で撮影
+      captureFrame();
+      timerId = setInterval(captureFrame, interval);
+
+      autoStopId = setTimeout(() => {
+        stopRecording();
+      }, duration);
+    }
+
+    function stopRecording() {
+      clearInterval(timerId);
+      clearTimeout(autoStopId);
+      timerId = null;
+
+      startBtn.disabled = true;
+      stopBtn.disabled = true;
+      resetBtn.disabled = false;
+      saveBtn.disabled = false;
+      switchCamBtn.disabled = false;
+
+      statusBadge.textContent = `完了（合計 ${shotCount} コマ記録）`;
+      statusBadge.classList.remove('rec');
+    }
+
+    function resetView() {
+      resultCanvas.classList.add('hidden');
+      video.classList.remove('hidden');
+      shotCount = 0;
+      shotCounter.textContent = '撮影枚数: 0枚';
+      statusBadge.textContent = '待機中（カメラ固定を確認）';
+
+      startBtn.disabled = false;
+      stopBtn.disabled = true;
+      resetBtn.disabled = true;
+      saveBtn.disabled = true;
+    }
+
+    function saveImage() {
+      const link = document.createElement('a');
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      link.download = `strobe-experiment-${timestamp}.png`;
+      link.href = resultCanvas.toDataURL('image/png');
+      link.click();
+    }
+
+    startBtn.addEventListener('click', startRecording);
+    stopBtn.addEventListener('click', stopRecording);
+    resetBtn.addEventListener('click', resetView);
+    saveBtn.addEventListener('click', saveImage);
+
+    switchCamBtn.addEventListener('click', () => {
+      facingMode = facingMode === 'environment' ? 'user' : 'environment';
+      initCamera();
+    });
+
+    // 起動時にカメラ初期化
+    initCamera();
+  </script>
+</body>
+</html>
